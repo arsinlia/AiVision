@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -42,7 +42,26 @@ jobs:
       - name: Build debug and signed release APKs
         run: gradle --no-daemon assembleDebug assembleRelease
 
-      - name: Upload APKs
+      - name: Verify signed release APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          jarsigner -verify -verbose -certs "$APK" >/dev/null
+          echo "Verified release APK: $APK"
+
+      - name: Publish standalone Release APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.0.1
+          name: AiVision 0.0.1
+          target_commitish: main
+          draft: false
+          prerelease: false
+          files: app/build/outputs/apk/release/app-release.apk
+
+      - name: Upload APK archive
         uses: actions/upload-artifact@v4
         with:
           name: AiVision-0.0.1-apks
