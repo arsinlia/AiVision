@@ -1,10 +1,15 @@
 package ai.aivision.app
 
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -12,10 +17,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalContext
+import android.provider.OpenableColumns
 
 private val Night = Color(0xFF07111F)
 private val Panel = Color(0xFF102238)
@@ -32,49 +37,104 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun AiVisionApp() {
     var prompt by remember { mutableStateOf("") }
-    var provider by remember { mutableStateOf("انتخاب ارائه‌دهنده") }
-    var notice by remember { mutableStateOf("برای شروع، ارائه‌دهنده و مدل ابری خود را انتخاب کنید.") }
+    var provider by remember { mutableStateOf("OpenAI") }
+    var selectedUri by remember { mutableStateOf<Uri?>(null) }
+    var notice by remember { mutableStateOf("برای شروع، ارائه‌دهنده را انتخاب و یک تصویر یا فایل اضافه کنید.") }
+    val context = LocalContext.current
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        selectedUri = uri
+        notice = if (uri == null) "انتخاب فایل لغو شد." else "فایل انتخاب شد؛ اتصال مدل برای تحلیل هنوز راه‌اندازی نشده است."
+    }
+    val fileName = remember(selectedUri) {
+        selectedUri?.let { uri ->
+            var name = uri.lastPathSegment ?: "فایل انتخاب‌شده"
+            runCatching {
+                context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) name = cursor.getString(0) ?: name
+                }
+            }
+            name
+        }
+    }
+
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         MaterialTheme(colorScheme = darkColorScheme(primary = Accent, secondary = Aqua, background = Night, surface = Panel)) {
-            Surface(modifier = Modifier.fillMaxSize(), color = Night) {
-                Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            Surface(Modifier.fillMaxSize(), color = Night) {
+                Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(46.dp).background(Panel, RoundedCornerShape(15.dp)), contentAlignment = Alignment.Center) {
-                            Text("AI", color = Aqua, fontWeight = FontWeight.Black, fontSize = 20.sp)
+                        Box(Modifier.size(48.dp).background(Panel, RoundedCornerShape(15.dp)), contentAlignment = Alignment.Center) {
+                            Text("AI", color = Aqua, fontSize = 20.sp, fontWeight = FontWeight.Black)
                         }
                         Spacer(Modifier.width(12.dp))
                         Column {
-                            Text("AiVision", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-                            Text("دستیار هوش مصنوعی چندوجهی", color = Aqua, fontSize = 12.sp)
+                            Text("AiVision", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                            Text("دستیار هوشمند چندوجهی", color = Aqua, fontSize = 12.sp)
                         }
                     }
+
                     Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(22.dp)) {
-                        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("به AiVision خوش آمدید", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                            Text("تصویر، صدا، اسناد و گفت‌وگوی زنده در یک دستیار ابری.", color = Color(0xFFB8C8D9))
-                            Text(notice, color = Aqua, fontSize = 12.sp)
+                        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text("انتخاب ارائه‌دهنده هوش مصنوعی", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            var expanded by remember { mutableStateOf(false) }
+                            Box {
+                                OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
+                                    Text(provider, color = Color.White)
+                                }
+                                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                                    listOf("OpenAI", "Google AI", "Anthropic", "Qwen", "OpenRouter").forEach { item ->
+                                        DropdownMenuItem(text = { Text(item) }, onClick = {
+                                            provider = item
+                                            expanded = false
+                                            notice = "ارائه‌دهنده $item انتخاب شد. انتخاب مدل نیز به‌صورت دستی انجام خواهد شد."
+                                        })
+                                    }
+                                }
+                            }
+                            Text("انتخاب ارائه‌دهنده دستی است؛ هنوز هیچ درخواست واقعی به سرویس هوش مصنوعی ارسال نمی‌شود.", color = Aqua, fontSize = 12.sp)
                         }
                     }
-                    Text("ارائه‌دهنده هوش مصنوعی", color = Color.White, fontWeight = FontWeight.SemiBold)
-                    var expanded by remember { mutableStateOf(false) }
-                    Box {
-                        OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) { Text(provider) }
-                        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                            listOf("OpenAI", "Google AI", "Anthropic", "Qwen", "OpenRouter").forEach { item ->
-                                DropdownMenuItem(text = { Text(item) }, onClick = { provider = item; expanded = false; notice = "انتخاب $item ثبت شد؛ اتصال مدل در مرحله بعد افزوده می‌شود." })
+
+                    Text("تحلیل تصویر و فایل", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text("یک تصویر یا فایل از گوشی انتخاب کنید.", color = Color.White)
+                            OutlinedButton(onClick = { picker.launch("*/*") }, modifier = Modifier.fillMaxWidth()) {
+                                Text("انتخاب تصویر یا فایل")
+                            }
+                            if (fileName != null) {
+                                Text("فایل انتخاب‌شده: $fileName", color = Aqua, fontSize = 13.sp)
+                                TextButton(onClick = { selectedUri = null; notice = "فایل پیوست حذف شد." }) {
+                                    Text("حذف پیوست")
+                                }
                             }
                         }
                     }
-                    Text("چه کاری برایتان انجام دهم؟", color = Color.White, fontWeight = FontWeight.SemiBold)
-                    OutlinedTextField(value = prompt, onValueChange = { prompt = it }, modifier = Modifier.fillMaxWidth().height(130.dp), placeholder = { Text("پیام خود را بنویسید...") })
-                    Button(onClick = { notice = if (prompt.isBlank()) "ابتدا پیام خود را وارد کنید." else "رابط اولیه آماده است؛ اتصال واقعی به مدل ابری هنوز پیاده‌سازی نشده است." }, modifier = Modifier.fillMaxWidth()) { Text("ارسال پیام") }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("تحلیل تصویر", "گفت‌وگوی صوتی", "اسناد").forEach { label ->
-                            OutlinedButton(onClick = { notice = "$label در نقشه راه نسخه بعدی قرار دارد." }, modifier = Modifier.weight(1f)) { Text(label, fontSize = 11.sp) }
-                        }
+
+                    Text("پیام شما", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    OutlinedTextField(
+                        value = prompt,
+                        onValueChange = { prompt = it },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp),
+                        placeholder = { Text("درباره تصویر یا موضوع موردنظر بنویسید...") },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color.White, unfocusedTextColor = Color.White,
+                            focusedBorderColor = Accent, unfocusedBorderColor = Color(0xFF456078)
+                        )
+                    )
+                    Button(
+                        onClick = { notice = "رابط آماده دریافت پیام است؛ برای پاسخ‌گویی باید اتصال امن API و سرویس مدل پیاده‌سازی شود." },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = prompt.isNotBlank() || selectedUri != null
+                    ) {
+                        Text("آماده‌سازی درخواست")
                     }
-                    Spacer(Modifier.weight(1f))
-                    Text("نسخه اولیه · پردازش ابری در مراحل بعد", color = Color(0xFF71869B), fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+                    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
+                        Text(notice, Modifier.fillMaxWidth().padding(14.dp), color = Aqua, fontSize = 13.sp)
+                    }
+                    Text("نسخه توسعه‌ای • اتصال مدل، دوربین زنده و مکالمه صوتی در مراحل بعدی اضافه می‌شوند.", color = Color(0xFF9BAFC2), fontSize = 11.sp)
                 }
             }
         }
