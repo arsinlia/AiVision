@@ -18,16 +18,13 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
-
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
-
       - name: Prepare release signing
         shell: bash
         run: |
@@ -38,10 +35,8 @@ jobs:
           fi
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > app/aivision-release.p12
           chmod 600 app/aivision-release.p12
-
       - name: Build debug and signed release APKs
         run: gradle --no-daemon assembleDebug assembleRelease
-
       - name: Verify signed release APK
         shell: bash
         run: |
@@ -49,22 +44,20 @@ jobs:
           APK="app/build/outputs/apk/release/app-release.apk"
           test -s "$APK"
           jarsigner -verify -verbose -certs "$APK" >/dev/null
-          echo "Verified release APK: $APK"
-
-      - name: Publish standalone Release APK
+          echo "Verified signed release APK: $APK"
+      - name: Publish standalone release APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.0.1
-          name: AiVision 0.0.1
+          tag_name: v0.0.2
+          name: AiVision 0.0.2
           target_commitish: main
           draft: false
           prerelease: false
           files: app/build/outputs/apk/release/app-release.apk
-
       - name: Upload APK archive
         uses: actions/upload-artifact@v4
         with:
-          name: AiVision-0.0.1-apks
+          name: AiVision-0.0.2-apks
           path: |
             app/build/outputs/apk/debug/*.apk
             app/build/outputs/apk/release/*.apk
