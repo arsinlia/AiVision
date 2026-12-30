@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.speech.RecognizerIntent
+import android.speech.tts.TextToSpeech
 import android.util.Base64
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -18,6 +19,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.Preview
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageProxy
+import androidx.camera.core.ImageCaptureException
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
@@ -50,6 +54,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
+import java.util.Locale
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -70,7 +75,7 @@ private const val KEY_SELECTED_PROVIDER = "selected_provider"
 private const val KEY_SELECTED_MODEL = "selected_model"
 private const val KEY_THEME = "theme"
 
-private data class ProviderConfig(
+internal data class ProviderConfig(
     val id: String,
     val name: String,
     val baseUrl: String,
@@ -205,9 +210,41 @@ private fun AiVisionApp() {
     var fileName by remember { mutableStateOf("") }
     var voiceText by remember { mutableStateOf("") }
     var answer by remember { mutableStateOf("") }
+    var cameraQuestion by remember { mutableStateOf("") }
+    var cameraImage by remember { mutableStateOf<String?>(null) }
+    var cameraCaptureAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var fileQuestion by remember { mutableStateOf("") }
+    var filePayload by remember { mutableStateOf<FilePayload?>(null) }
+    val conversation = remember { mutableStateListOf<ChatTurn>() }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("یک پرووایدر و مدل را انتخاب کنید یا از منوی تنظیمات، پرووایدر جدیدی بیفزایید.") }
     val scope = rememberCoroutineScope()
+    val tts = remember { TextToSpeech(context, null) }
+    DisposableEffect(tts) {
+        runCatching { tts.language = Locale("fa", "IR") }
+        onDispose { runCatching { tts.stop(); tts.shutdown() } }
+    }
+    fun submitPrompt(prompt: String, images: List<String> = emptyList(), speak: Boolean = false) {
+        val p = providers.firstOrNull { it.id == selectedProviderId }
+        if (p == null || selectedModel.isBlank()) { status = "ابتدا پرووایدر و مدل را از بالای صفحه انتخاب کنید."; return }
+        if (prompt.isBlank()) { status = "ابتدا سؤال یا پیام خود را وارد کنید."; return }
+        if (busy) return
+        val prior = conversation.toList()
+        conversation.add(ChatTurn("user", prompt))
+        scope.launch {
+            busy = true; status = "در حال ارسال درخواست به مدل $selectedModel …"
+            runCatching { sendMultimodalChat(p, selectedModel, prompt, images, prior) }
+                .onSuccess { result ->
+                    answer = result; conversation.add(ChatTurn("assistant", result)); status = "پاسخ هوش مصنوعی دریافت شد."
+                    if (speak) runCatching { tts.speak(result, TextToSpeech.QUEUE_FLUSH, null, "aivision_reply") }
+                }
+                .onFailure { error ->
+                    if (conversation.isNotEmpty() && conversation.last().role == "user") conversation.removeAt(conversation.lastIndex)
+                    status = error.message ?: "ارسال درخواست به هوش مصنوعی ناموفق بود."
+                }
+            busy = false
+        }
+    }
     val activity = context as? Activity
     var lastBackPressedAt by remember { mutableStateOf(0L) }
     BackHandler {
@@ -233,6 +270,10 @@ private fun AiVisionApp() {
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         selectedUri = uri
+        filePayload = null
+        fileQuestion = ""
+        answer = ""
+        conversation.clear()
         fileName = uri?.let { u -> runCatching {
             context.contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
                 if (c.moveToFirst()) c.getString(0) else u.lastPathSegment
@@ -313,34 +354,62 @@ private fun AiVisionApp() {
                             .border(1.dp, if (dark) Color(0xFF2B506B) else Color(0xFFD2E3F2), RoundedCornerShape(28.dp)).padding(14.dp)) {
                             when (mode) {
                                 HomeMode.CAMERA -> {
-                                    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Text("نمای زنده دوربین", color = textColor, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                                        Spacer(Modifier.height(10.dp))
-                                        if (cameraGranted) CameraPreview(Modifier.weight(1f).fillMaxWidth())
+                                    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text("دوربین زنده و پرسش از هوش مصنوعی", color = textColor, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                                        if (cameraGranted) CameraPreview(Modifier.weight(1f).fillMaxWidth(),
+                                            onCaptureAction = { action -> cameraCaptureAction = action },
+                                            onImageCaptured = { image ->
+                                                cameraImage = image
+                                                val question = cameraQuestion.ifBlank { "لطفاً تصویر فعلی دوربین را با دقت بررسی کن و آنچه می‌بینی توضیح بده." }
+                                                submitPrompt(question, listOf(image))
+                                            })
                                         else Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                                            Text("برای نمایش تصویر زنده، دسترسی دوربین لازم است.", color = Muted)
+                                            Text("برای تحلیل تصویر زنده، دسترسی دوربین لازم است.", color = Muted)
                                             Button(onClick = { cameraPermission.launch(Manifest.permission.CAMERA) }) { Text("فعال‌سازی دوربین") }
                                         }
+                                        OutlinedTextField(value = cameraQuestion, onValueChange = { cameraQuestion = it }, modifier = Modifier.fillMaxWidth(),
+                                            singleLine = true, placeholder = { Text("درباره چیزی که دوربین می‌بیند سؤال کنید…") })
+                                        Button(onClick = {
+                                            if (providers.none { it.id == selectedProviderId } || selectedModel.isBlank()) status = "ابتدا پرووایدر و مدل را انتخاب کنید."
+                                            else if (!cameraGranted) cameraPermission.launch(Manifest.permission.CAMERA)
+                                            else if (cameraCaptureAction == null) status = "دوربین هنوز آماده ثبت تصویر نیست."
+                                            else { status = "در حال ثبت فریم دوربین…"; cameraCaptureAction?.invoke() }
+                                        }, modifier = Modifier.fillMaxWidth(), enabled = !busy && cameraGranted) { Text(if (busy) "در حال گفتگو…" else "ثبت فریم و ارسال سؤال به هوش مصنوعی") }
+                                        if (answer.isNotBlank()) Text(answer, color = textColor, fontSize = 12.sp, maxLines = 4, modifier = Modifier.verticalScroll(rememberScrollState()))
                                     }
                                 }
                                 HomeMode.FILES -> {
-                                    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                                        Text("▣", color = Cyan, fontSize = 54.sp)
-                                        Text("انتخاب تصویر یا فایل", color = textColor, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                                        Text("فایل موردنظر را از حافظه گوشی انتخاب کنید.", color = Muted, fontSize = 13.sp)
-                                        Spacer(Modifier.height(18.dp))
-                                        Button(onClick = { filePicker.launch("*/*") }) { Text("انتخاب فایل") }
-                                        if (fileName.isNotBlank()) {
-                                            Spacer(Modifier.height(12.dp))
-                                            Text(fileName, color = if (dark) Mint else Color(0xFF087F7A), fontSize = 13.sp)
-                                            TextButton(onClick = { selectedUri = null; fileName = "" }) { Text("حذف فایل انتخاب‌شده") }
-                                        }
+                                    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text("گفتگو درباره فایل", color = textColor, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                        Button(onClick = { filePicker.launch("*/*") }, modifier = Modifier.fillMaxWidth()) { Text("انتخاب فایل از گوشی") }
+                                        if (fileName.isNotBlank()) Text(fileName, color = if (dark) Mint else Color(0xFF087F7A), fontSize = 12.sp, maxLines = 1)
+                                        if (selectedUri != null && filePayload == null) Button(onClick = {
+                                            val uri = selectedUri!!; busy = true; status = "در حال خواندن و آماده‌سازی محتوای فایل…"
+                                            scope.launch {
+                                                runCatching { readSelectedFile(context, uri) }.onSuccess { payload ->
+                                                    filePayload = payload; conversation.clear(); answer = ""
+                                                    conversation.add(ChatTurn("system", "تو دستیار تحلیل فایل هستی. به زبان فارسی و فقط بر اساس محتوای فایل پاسخ بده. نام فایل: ${payload.name}. خلاصه وضعیت: ${payload.summary}. محتوای متنی فایل:\n${payload.text}"))
+                                                    status = "${payload.summary} اکنون سؤال خود را درباره فایل بپرسید."
+                                                }.onFailure { status = it.message ?: "خواندن فایل ناموفق بود." }
+                                                busy = false
+                                            }
+                                        }, modifier = Modifier.fillMaxWidth(), enabled = !busy) { Text(if (busy) "در حال پردازش فایل…" else "خواندن فایل و شروع گفتگو") }
+                                        filePayload?.let { Text(it.summary, color = Mint, fontSize = 11.sp) }
+                                        OutlinedTextField(value = fileQuestion, onValueChange = { fileQuestion = it }, modifier = Modifier.fillMaxWidth(),
+                                            placeholder = { Text("درباره محتوای فایل چه می‌خواهید بدانید؟") }, minLines = 2)
+                                        Button(onClick = {
+                                            val payload = filePayload
+                                            if (payload == null) status = "ابتدا فایل را انتخاب و پردازش کنید."
+                                            else { val prompt = fileQuestion.trim(); fileQuestion = ""; submitPrompt(prompt, payload.images) }
+                                        }, modifier = Modifier.fillMaxWidth(), enabled = !busy && filePayload != null) { Text(if (busy) "در حال دریافت پاسخ…" else "ارسال سؤال درباره فایل") }
+                                        if (answer.isNotBlank()) Text(answer, color = textColor, fontSize = 12.sp, modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()))
+                                        Text("پشتیبانی: تصویر، PDF (تا ۶ صفحه نخست)، DOCX، TXT، CSV، JSON، XML و Markdown", color = Muted, fontSize = 10.sp)
                                     }
                                 }
                                 HomeMode.VOICE -> {
                                     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                         Text("گفتگوی صوتی", color = textColor, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                                        Text("گفتار فارسی را به متن تبدیل کنید و برای مدل انتخاب‌شده بفرستید.", color = Muted, fontSize = 12.sp)
+                                        Text("صحبت کنید؛ گفتار به متن تبدیل و برای مدل فرستاده می‌شود و پاسخ هوش مصنوعی با صدا پخش خواهد شد.", color = Muted, fontSize = 12.sp)
                                         OutlinedButton(onClick = {
                                             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                                                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -357,9 +426,12 @@ private fun AiVisionApp() {
                                             else if (voiceText.isBlank()) status = "ابتدا پیام خود را وارد کنید."
                                             else scope.launch {
                                                 busy = true; answer = ""
-                                                runCatching { sendChat(p, selectedModel, voiceText) }
-                                                    .onSuccess { answer = it; status = "پاسخ دریافت شد." }
-                                                    .onFailure { status = it.message ?: "ارسال درخواست ناموفق بود." }
+                                                val prompt = voiceText.trim()
+                                                val prior = conversation.toList()
+                                                conversation.add(ChatTurn("user", prompt))
+                                                runCatching { sendMultimodalChat(p, selectedModel, prompt, history = prior) }
+                                                    .onSuccess { answer = it; conversation.add(ChatTurn("assistant", it)); status = "پاسخ دریافت شد؛ در حال پخش صوتی پاسخ…"; runCatching { tts.speak(it, TextToSpeech.QUEUE_FLUSH, null, "aivision_voice_reply") }; voiceText = "" }
+                                                    .onFailure { if (conversation.isNotEmpty() && conversation.last().role == "user") conversation.removeAt(conversation.lastIndex); status = it.message ?: "ارسال درخواست ناموفق بود." }
                                                 busy = false
                                             }
                                         }, modifier = Modifier.fillMaxWidth(), enabled = !busy) { Text(if (busy) "در حال دریافت پاسخ…" else "ارسال به مدل انتخاب‌شده") }
@@ -397,21 +469,40 @@ private fun HomeButton(icon: String, label: String, selected: Boolean, modifier:
 }
 
 @Composable
-private fun CameraPreview(modifier: Modifier = Modifier) {
+private fun CameraPreview(
+    modifier: Modifier = Modifier,
+    onCaptureAction: ((() -> Unit)?) -> Unit,
+    onImageCaptured: (String) -> Unit
+) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val previewView = remember { PreviewView(context).apply { scaleType = PreviewView.ScaleType.FILL_CENTER } }
-    DisposableEffect(lifecycleOwner) {
+    val latestOnImageCaptured by rememberUpdatedState(onImageCaptured)
+    val latestOnCaptureAction by rememberUpdatedState(onCaptureAction)
+    val imageCapture = remember { ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build() }
+    DisposableEffect(lifecycleOwner, imageCapture) {
         val future = ProcessCameraProvider.getInstance(context)
         future.addListener({
             runCatching {
                 val cameraProvider = future.get()
                 val preview = Preview.Builder().build().also { it.surfaceProvider = previewView.surfaceProvider }
                 cameraProvider.unbindAll()
-                if (lifecycleOwner != null) cameraProvider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview)
-            }
+                cameraProvider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, imageCapture)
+                latestOnCaptureAction {
+                    imageCapture.takePicture(ContextCompat.getMainExecutor(context), object : ImageCapture.OnImageCapturedCallback() {
+                        override fun onCaptureSuccess(image: ImageProxy) {
+                            try {
+                                val buffer = image.planes[0].buffer
+                                val bytes = ByteArray(buffer.remaining()); buffer.get(bytes)
+                                latestOnImageCaptured("data:image/jpeg;base64,${Base64.encodeToString(bytes, Base64.NO_WRAP)}")
+                            } finally { image.close() }
+                        }
+                        override fun onError(exception: ImageCaptureException) { Toast.makeText(context, "ثبت تصویر ناموفق بود: ${exception.message}", Toast.LENGTH_LONG).show() }
+                    })
+                }
+            }.onFailure { Toast.makeText(context, "راه‌اندازی دوربین ناموفق بود: ${it.message}", Toast.LENGTH_LONG).show() }
         }, ContextCompat.getMainExecutor(context))
-        onDispose { runCatching { future.get().unbindAll() } }
+        onDispose { latestOnCaptureAction(null); runCatching { future.get().unbindAll() } }
     }
     AndroidView(factory = { previewView }, modifier = modifier)
 }
