@@ -33,7 +33,8 @@ internal suspend fun sendMultimodalChat(
         history.forEach { turn -> messages.put(JSONObject().put("role", turn.role).put("content", turn.content)) }
         val content = JSONArray().put(JSONObject().put("type", "text").put("text", prompt))
         images.forEach { image -> content.put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", image).put("detail", "high"))) }
-        messages.put(JSONObject().put("role", "user").put("content", content))
+        val userContent: Any = if (images.isEmpty()) prompt else content
+        messages.put(JSONObject().put("role", "user").put("content", userContent))
         val payload = JSONObject().put("model", model).put("messages", messages)
         connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
         val code = connection.responseCode
