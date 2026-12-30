@@ -238,11 +238,6 @@ private fun AiVisionApp() {
                 Page.HOME -> {
                     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                            Column {
-                                Text("AiVision", color = textColor, fontSize = 25.sp, fontWeight = FontWeight.ExtraBold)
-                                Text("دستیار هوشمند چندوجهی", color = if (dark) Cyan else Color(0xFF087FAD), fontSize = 12.sp)
-                            }
-                            Spacer(Modifier.weight(1f))
                             Box {
                                 Text("☰", color = textColor, fontSize = 29.sp, modifier = Modifier
                                     .background(surface, RoundedCornerShape(14.dp)).clickable { menuExpanded = true }.padding(horizontal = 14.dp, vertical = 5.dp))
@@ -250,6 +245,11 @@ private fun AiVisionApp() {
                                     DropdownMenuItem(text = { Text("تنظیمات اپلیکیشن") }, onClick = { menuExpanded = false; page = Page.APP_SETTINGS })
                                     DropdownMenuItem(text = { Text("تنظیمات هوش مصنوعی") }, onClick = { menuExpanded = false; page = Page.AI_SETTINGS })
                                 }
+                            }
+                            Spacer(Modifier.weight(1f))
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text("AiVision", color = textColor, fontSize = 25.sp, fontWeight = FontWeight.ExtraBold)
+                                Text("دستیار هوشمند چندوجهی", color = if (dark) Cyan else Color(0xFF087FAD), fontSize = 12.sp)
                             }
                         }
                         Spacer(Modifier.height(12.dp))
@@ -264,7 +264,7 @@ private fun AiVisionApp() {
                             }
                             DropdownMenu(expanded = modelMenuExpanded, onDismissRequest = { modelMenuExpanded = false }, modifier = Modifier.heightIn(max = 360.dp)) {
                                 providers.forEach { provider ->
-                                    DropdownMenuItem(text = { Text(provider.name, fontWeight = FontWeight.Bold, color = Color(0xFF087FAD)) }, onClick = { modelMenuExpanded = false })
+                                    Text(provider.name, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp), fontWeight = FontWeight.Bold, color = Color(0xFF087FAD), fontSize = 12.sp)
                                     provider.models.forEach { model ->
                                         DropdownMenuItem(text = { Text("   $model", fontSize = 13.sp) }, onClick = {
                                             selectedProviderId = provider.id; selectedModel = model
