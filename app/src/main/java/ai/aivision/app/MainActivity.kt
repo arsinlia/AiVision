@@ -1,6 +1,7 @@
 package ai.aivision.app
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -9,7 +10,9 @@ import android.os.Bundle
 import android.provider.OpenableColumns
 import android.speech.RecognizerIntent
 import android.util.Base64
+import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -205,6 +208,24 @@ private fun AiVisionApp() {
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("یک پرووایدر و مدل را انتخاب کنید یا از منوی تنظیمات، پرووایدر جدیدی بیفزایید.") }
     val scope = rememberCoroutineScope()
+    val activity = context as? Activity
+    var lastBackPressedAt by remember { mutableStateOf(0L) }
+    BackHandler {
+        when {
+            menuExpanded -> menuExpanded = false
+            modelMenuExpanded -> modelMenuExpanded = false
+            page != Page.HOME -> page = Page.HOME
+            else -> {
+                val now = System.currentTimeMillis()
+                if (now - lastBackPressedAt < 2000L) {
+                    activity?.finish()
+                } else {
+                    lastBackPressedAt = now
+                    Toast.makeText(context, "برای خروج، یک بار دیگر دکمه برگشت را بزنید.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
     val dark = theme != "light"
     val bg = if (dark) Ink else Color(0xFFF1F6FC)
     val surface = if (dark) Panel else Color.White
@@ -228,7 +249,7 @@ private fun AiVisionApp() {
 
     MaterialTheme(colorScheme = if (dark) darkColorScheme(primary = Cyan, secondary = Mint, background = bg, surface = surface)
         else lightColorScheme(primary = Color(0xFF087FAD), secondary = Color(0xFF008F7A), background = bg, surface = surface)) {
-        Surface(Modifier.fillMaxSize(), color = bg) {
+        Surface(Modifier.fillMaxSize().systemBarsPadding(), color = bg) {
             when (page) {
                 Page.APP_SETTINGS -> AppAppearancePage(theme, { theme = it; prefs.edit().putString(KEY_THEME, it).apply() }, { page = Page.HOME }, surface, textColor)
                 Page.AI_SETTINGS -> ProviderSettingsPage(providers, { updated ->
@@ -236,11 +257,21 @@ private fun AiVisionApp() {
                     if (updated.none { it.id == selectedProviderId }) { selectedProviderId = ""; selectedModel = "" }
                 }, { page = Page.HOME }, surface, textColor)
                 Page.HOME -> {
-                    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp).padding(top = 12.dp, bottom = 20.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                            Box {
-                                Text("☰", color = textColor, fontSize = 29.sp, modifier = Modifier
-                                    .background(surface, RoundedCornerShape(14.dp)).clickable { menuExpanded = true }.padding(horizontal = 14.dp, vertical = 5.dp))
+                            Box(modifier = Modifier
+                                .size(width = 48.dp, height = 44.dp)
+                                .background(surface, RoundedCornerShape(14.dp))
+                                .clickable { menuExpanded = true }) {
+                                Column(
+                                    modifier = Modifier.align(Alignment.CenterEnd).padding(end = 12.dp),
+                                    horizontalAlignment = Alignment.End,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Box(Modifier.width(23.dp).height(2.dp).background(textColor, RoundedCornerShape(2.dp)))
+                                    Box(Modifier.width(16.dp).height(2.dp).background(textColor, RoundedCornerShape(2.dp)))
+                                    Box(Modifier.width(10.dp).height(2.dp).background(textColor, RoundedCornerShape(2.dp)))
+                                }
                                 DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                                     DropdownMenuItem(text = { Text("تنظیمات اپلیکیشن") }, onClick = { menuExpanded = false; page = Page.APP_SETTINGS })
                                     DropdownMenuItem(text = { Text("تنظیمات هوش مصنوعی") }, onClick = { menuExpanded = false; page = Page.AI_SETTINGS })
