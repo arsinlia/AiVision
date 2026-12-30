@@ -221,7 +221,7 @@ private fun AiVisionApp() {
     val scope = rememberCoroutineScope()
     val tts = remember { TextToSpeech(context, null) }
     DisposableEffect(tts) {
-        runCatching { tts.language = Locale("fa", "IR") }
+        runCatching { tts.setLanguage(Locale("fa", "IR")) }
         onDispose { runCatching { tts.stop(); tts.shutdown() } }
     }
     fun submitPrompt(prompt: String, images: List<String> = emptyList(), speak: Boolean = false) {
