@@ -85,6 +85,36 @@ jobs:
           cp -f app/src/main/res/drawable-nodpi/* web/android/app/src/main/res/drawable-nodpi/
           cp -f app/src/main/res/mipmap-anydpi-v26/* web/android/app/src/main/res/mipmap-anydpi-v26/
 
+      - name: Configure dark Android system bars and launcher icon
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          styles = Path('web/android/app/src/main/res/values/styles.xml')
+          styles.parent.mkdir(parents=True, exist_ok=True)
+          s = styles.read_text() if styles.exists() else '<resources>\n</resources>\n'
+          for name in ('AppTheme.NoActionBar', 'AppTheme.NoActionBarLaunch'):
+              pattern = r'(<style\s+name="' + re.escape(name) + r'"[^>]*>)(.*?)(</style>)'
+              m = re.search(pattern, s, re.S)
+              if not m:
+                  continue
+              body = m.group(2)
+              for item, value in (('android:navigationBarColor', '#071321'), ('android:statusBarColor', '#071321'), ('android:windowLightNavigationBar', 'false'), ('android:windowLightStatusBar', 'false')):
+                  tag = '<item name="' + item + '">' + value + '</item>'
+                  if 'name="' + item + '"' not in body:
+                      body += '\n        ' + tag
+              s = s[:m.start(2)] + body + s[m.end(2):]
+          styles.write_text(s)
+          main = Path('web/android/app/src/main/java/ai/aivision/app/MainActivity.java')
+          if main.exists():
+              code = main.read_text()
+              if 'setNavigationBarColor' not in code:
+                  code = code.replace('import com.getcapacitor.BridgeActivity;', 'import com.getcapacitor.BridgeActivity;\nimport android.graphics.Color;\nimport android.os.Build;\nimport android.os.Bundle;')
+                  activity = 'public class MainActivity extends BridgeActivity {' + chr(10) + '    @Override' + chr(10) + '    public void onCreate(Bundle savedInstanceState) {' + chr(10) + '        super.onCreate(savedInstanceState);' + chr(10) + '        getWindow().setNavigationBarColor(Color.rgb(7, 19, 33));' + chr(10) + '        getWindow().setStatusBarColor(Color.rgb(7, 19, 33));' + chr(10) + '        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {' + chr(10) + '            getWindow().setNavigationBarContrastEnforced(false);' + chr(10) + '        }' + chr(10) + '    }' + chr(10) + '}'
+                  code = code.replace('public class MainActivity extends BridgeActivity {', activity)
+                  main.write_text(code)
+          PY
+
       - name: Configure fixed release signing and app version
         run: |
           test -n "$ANDROID_KEYSTORE_BASE64"
@@ -99,8 +129,8 @@ jobs:
           import re
           p = Path('web/android/app/build.gradle')
           s = p.read_text()
-          s = re.sub(r'versionCode\s+\d+', 'versionCode 2', s)
-          s = re.sub(r'versionName\s+["\'][^"\']+["\']', 'versionName "0.0.2"', s)
+          s = re.sub(r'versionCode\s+\d+', 'versionCode 3', s)
+          s = re.sub(r'versionName\s+["\'][^"\']+["\']', 'versionName "0.0.3"', s)
           if 'signingConfig signingConfigs.release' not in s:
               s = re.sub(r'(buildTypes\s*\{\s*release\s*\{)', r'''signingConfigs {
               release {
@@ -131,7 +161,7 @@ jobs:
       - name: Upload APK artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: AiVision-0.0.2-capacitor-apks
+          name: AiVision-0.0.3-capacitor-apks
           path: |
             web/android/app/build/outputs/apk/debug/app-debug.apk
             web/android/app/build/outputs/apk/release/app-release.apk
@@ -141,8 +171,8 @@ jobs:
       - name: Publish signed APK release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.0.2
-          name: AiVision 0.0.2 (Capacitor)
+          tag_name: v0.0.3
+          name: AiVision 0.0.3 (Capacitor)
           target_commitish: main
           draft: false
           prerelease: false
