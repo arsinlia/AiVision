@@ -48,8 +48,8 @@ jobs:
       - name: Publish standalone release APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.0.4
-          name: AiVision 0.0.4
+          tag_name: v0.0.5
+          name: AiVision 0.0.5
           target_commitish: main
           draft: false
           prerelease: false
@@ -57,7 +57,7 @@ jobs:
       - name: Upload APK archive
         uses: actions/upload-artifact@v4
         with:
-          name: AiVision-0.0.4-apks
+          name: AiVision-0.0.5-apks
           path: |
             app/build/outputs/apk/debug/*.apk
             app/build/outputs/apk/release/*.apk

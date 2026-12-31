@@ -12,6 +12,7 @@ import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
 import android.util.Base64
 import android.widget.Toast
+import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -38,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -83,7 +85,7 @@ internal data class ProviderConfig(
     val models: List<String>
 )
 
-private enum class HomeMode { CAMERA, FILES, VOICE }
+private enum class HomeMode { IDLE, CAMERA, FILES, VOICE }
 private enum class Page { HOME, APP_SETTINGS, AI_SETTINGS }
 
 class MainActivity : ComponentActivity() {
@@ -203,7 +205,7 @@ private fun AiVisionApp() {
     var selectedModel by remember { mutableStateOf(prefs.getString(KEY_SELECTED_MODEL, "") ?: "") }
     var theme by remember { mutableStateOf(prefs.getString(KEY_THEME, "dark") ?: "dark") }
     var page by remember { mutableStateOf(Page.HOME) }
-    var mode by remember { mutableStateOf(HomeMode.CAMERA) }
+    var mode by remember { mutableStateOf(HomeMode.IDLE) }
     var menuExpanded by remember { mutableStateOf(false) }
     var modelMenuExpanded by remember { mutableStateOf(false) }
     var selectedUri by remember { mutableStateOf<Uri?>(null) }
@@ -267,6 +269,14 @@ private fun AiVisionApp() {
     val bg = if (dark) Ink else Color(0xFFF1F6FC)
     val surface = if (dark) Panel else Color.White
     val textColor = if (dark) Color.White else Color(0xFF14283C)
+    SideEffect {
+        activity?.window?.let { window ->
+            window.statusBarColor = bg.toArgb()
+            window.navigationBarColor = bg.toArgb()
+            window.decorView.systemUiVisibility = if (dark) 0 else
+                (View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR)
+        }
+    }
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         selectedUri = uri
@@ -298,7 +308,7 @@ private fun AiVisionApp() {
                     if (updated.none { it.id == selectedProviderId }) { selectedProviderId = ""; selectedModel = "" }
                 }, { page = Page.HOME }, surface, textColor)
                 Page.HOME -> {
-                    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp).padding(top = 12.dp, bottom = 20.dp)) {
+                    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp).padding(top = 6.dp, bottom = 12.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                             Box(modifier = Modifier
                                 .size(width = 48.dp, height = 44.dp)
@@ -353,6 +363,14 @@ private fun AiVisionApp() {
                             .background(Brush.linearGradient(if (dark) listOf(Panel2, Panel, Color(0xFF0B1A2A)) else listOf(Color.White, Color(0xFFE7F2FC))), RoundedCornerShape(28.dp))
                             .border(1.dp, if (dark) Color(0xFF2B506B) else Color(0xFFD2E3F2), RoundedCornerShape(28.dp)).padding(14.dp)) {
                             when (mode) {
+                                HomeMode.IDLE -> {
+                                    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center) {
+                                        Text("به AiVision خوش آمدید", color = textColor, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                                        Spacer(Modifier.height(8.dp))
+                                        Text("برای شروع، یکی از قابلیت‌های پایین صفحه را انتخاب کنید.", color = Muted, fontSize = 13.sp)
+                                    }
+                                }
                                 HomeMode.CAMERA -> {
                                     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Text("دوربین زنده و پرسش از هوش مصنوعی", color = textColor, fontWeight = FontWeight.Bold, fontSize = 16.sp)
