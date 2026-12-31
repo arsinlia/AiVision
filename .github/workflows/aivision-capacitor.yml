@@ -111,7 +111,7 @@ jobs:
               if 'setNavigationBarColor' not in code:
                   code = code.replace('import com.getcapacitor.BridgeActivity;', 'import com.getcapacitor.BridgeActivity;\nimport android.graphics.Color;\nimport android.os.Build;\nimport android.os.Bundle;')
                   activity = 'public class MainActivity extends BridgeActivity {' + chr(10) + '    @Override' + chr(10) + '    public void onCreate(Bundle savedInstanceState) {' + chr(10) + '        super.onCreate(savedInstanceState);' + chr(10) + '        getWindow().setNavigationBarColor(Color.rgb(7, 19, 33));' + chr(10) + '        getWindow().setStatusBarColor(Color.rgb(7, 19, 33));' + chr(10) + '        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {' + chr(10) + '            getWindow().setNavigationBarContrastEnforced(false);' + chr(10) + '        }' + chr(10) + '    }' + chr(10) + '}'
-                  code = code.replace('public class MainActivity extends BridgeActivity {', activity)
+                  code = re.sub(r'public class MainActivity extends BridgeActivity\s*\{\s*\}', activity, code, count=1)
                   main.write_text(code)
           PY
 
