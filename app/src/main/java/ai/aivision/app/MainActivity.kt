@@ -271,10 +271,12 @@ private fun AiVisionApp() {
     val textColor = if (dark) Color.White else Color(0xFF14283C)
     SideEffect {
         activity?.window?.let { window ->
-            window.statusBarColor = bg.toArgb()
-            window.navigationBarColor = bg.toArgb()
-            window.decorView.systemUiVisibility = if (dark) 0 else
-                (View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR)
+            val systemBarGray = android.graphics.Color.rgb(128, 128, 128)
+            androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, true)
+            window.statusBarColor = systemBarGray
+            window.navigationBarColor = systemBarGray
+            window.decorView.setBackgroundColor(systemBarGray)
+            window.decorView.systemUiVisibility = 0
         }
     }
 
@@ -319,9 +321,9 @@ private fun AiVisionApp() {
                                     horizontalAlignment = Alignment.End,
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    Box(Modifier.width(23.dp).height(2.dp).background(textColor, RoundedCornerShape(2.dp)))
-                                    Box(Modifier.width(16.dp).height(2.dp).background(textColor, RoundedCornerShape(2.dp)))
-                                    Box(Modifier.width(10.dp).height(2.dp).background(textColor, RoundedCornerShape(2.dp)))
+                                    Box(Modifier.align(Alignment.End).width(23.dp).height(2.dp).background(textColor, RoundedCornerShape(2.dp)))
+                                    Box(Modifier.align(Alignment.End).width(16.dp).height(2.dp).background(textColor, RoundedCornerShape(2.dp)))
+                                    Box(Modifier.align(Alignment.End).width(10.dp).height(2.dp).background(textColor, RoundedCornerShape(2.dp)))
                                 }
                                 DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                                     DropdownMenuItem(text = { Text("تنظیمات اپلیکیشن") }, onClick = { menuExpanded = false; page = Page.APP_SETTINGS })
