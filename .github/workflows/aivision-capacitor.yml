@@ -1,0 +1,148 @@
+name: AiVision Capacitor Android APK
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'aivision-source.zip'
+      - '.github/workflows/aivision-capacitor.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify uploaded React source archive
+        run: |
+          test -s aivision-source.zip || { echo "::error::Upload aivision-source.zip to the repository root first."; exit 1; }
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: ''
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Prepare source and Capacitor
+        run: |
+          mkdir -p web
+          unzip -oq aivision-source.zip -d web
+          cd web
+          npm install
+          npm install --save-exact @capacitor/core@6.2.0 @capacitor/android@6.2.0
+          npm install --save-dev --save-exact @capacitor/cli@6.2.0
+          cat > capacitor.config.ts <<'EOF'
+          import type { CapacitorConfig } from '@capacitor/cli';
+          const config: CapacitorConfig = {
+            appId: 'ai.aivision.app',
+            appName: 'AiVision',
+            webDir: 'dist',
+            bundledWebRuntime: false,
+            android: { allowMixedContent: false }
+          };
+          export default config;
+          EOF
+          npm run lint
+          npm run build
+          npx cap add android
+          npx cap sync android
+
+      - name: Add Android runtime permissions and preserve launcher icon
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('web/android/app/src/main/AndroidManifest.xml')
+          s = p.read_text()
+          marker = '<manifest'
+          insert = '''<uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.CAMERA" />
+              <uses-permission android:name="android.permission.RECORD_AUDIO" />
+              <uses-feature android:name="android.hardware.camera" android:required="false" />
+              <uses-feature android:name="android.hardware.microphone" android:required="false" />'''
+          pos = s.find('>')
+          s = s[:pos+1] + '\n    ' + insert + s[pos+1:]
+          p.write_text(s)
+          PY
+          mkdir -p web/android/app/src/main/res/mipmap-nodpi web/android/app/src/main/res/drawable-nodpi web/android/app/src/main/res/mipmap-anydpi-v26
+          cp -f app/src/main/res/mipmap-nodpi/* web/android/app/src/main/res/mipmap-nodpi/
+          cp -f app/src/main/res/drawable-nodpi/* web/android/app/src/main/res/drawable-nodpi/
+          cp -f app/src/main/res/mipmap-anydpi-v26/* web/android/app/src/main/res/mipmap-anydpi-v26/
+
+      - name: Configure fixed release signing and app version
+        run: |
+          test -n "$ANDROID_KEYSTORE_BASE64"
+          test -n "$ANDROID_KEYSTORE_PASSWORD"
+          test -n "$ANDROID_KEY_ALIAS"
+          test -n "$ANDROID_KEY_PASSWORD"
+          mkdir -p app
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > app/aivision-release.p12
+          chmod 600 app/aivision-release.p12
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path('web/android/app/build.gradle')
+          s = p.read_text()
+          s = re.sub(r'versionCode\s+\d+', 'versionCode 2', s)
+          s = re.sub(r'versionName\s+["\'][^"\']+["\']', 'versionName "0.0.2"', s)
+          if 'signingConfig signingConfigs.release' not in s:
+              s = re.sub(r'(buildTypes\s*\{\s*release\s*\{)', r'''signingConfigs {
+              release {
+                  storeFile file("../../../app/aivision-release.p12")
+                  storeType "PKCS12"
+                  storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                  keyAlias System.getenv("ANDROID_KEY_ALIAS")
+                  keyPassword System.getenv("ANDROID_KEY_PASSWORD")
+              }
+          }
+          \1
+                  signingConfig signingConfigs.release''', s, count=1)
+          p.write_text(s)
+          PY
+
+      - name: Build debug and signed release APK
+        working-directory: web/android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug assembleRelease
+
+      - name: Verify signed release APK
+        run: |
+          APK="web/android/app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          jarsigner -verify -certs "$APK"
+
+      - name: Upload APK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: AiVision-0.0.2-capacitor-apks
+          path: |
+            web/android/app/build/outputs/apk/debug/app-debug.apk
+            web/android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish signed APK release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.0.2
+          name: AiVision 0.0.2 (Capacitor)
+          target_commitish: main
+          draft: false
+          prerelease: false
+          files: web/android/app/build/outputs/apk/release/app-release.apk
