@@ -4,7 +4,7 @@ on:
   push:
     branches: [ main ]
     paths:
-      - 'aivision-source-0.0.6.zip'
+      - 'aivision-source-0.0.7.zip'
       - '.github/workflows/aivision-capacitor.yml'
   workflow_dispatch:
 
@@ -25,7 +25,7 @@ jobs:
 
       - name: Verify uploaded React source archive
         run: |
-          test -s aivision-source-0.0.6.zip || { echo "::error::Upload aivision-source-0.0.6.zip to the repository root first."; exit 1; }
+          test -s aivision-source-0.0.7.zip || { echo "::error::Upload aivision-source-0.0.7.zip to the repository root first."; exit 1; }
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -42,7 +42,7 @@ jobs:
       - name: Prepare source and Capacitor
         run: |
           mkdir -p web
-          unzip -oq aivision-source-0.0.6.zip -d web
+          unzip -oq aivision-source-0.0.7.zip -d web
           cd web
           npm install
           npm install --save-exact @capacitor/core@6.2.0 @capacitor/android@6.2.0
@@ -129,8 +129,8 @@ jobs:
           import re
           p = Path('web/android/app/build.gradle')
           s = p.read_text()
-          s = re.sub(r'versionCode\s+\d+', 'versionCode 6', s)
-          s = re.sub(r'versionName\s+["\'][^"\']+["\']', 'versionName "0.0.6"', s)
+          s = re.sub(r'versionCode\s+\d+', 'versionCode 7', s)
+          s = re.sub(r'versionName\s+["\'][^"\']+["\']', 'versionName "0.0.7"', s)
           if 'signingConfig signingConfigs.release' not in s:
               s = re.sub(r'(buildTypes\s*\{\s*release\s*\{)', r'''signingConfigs {
               release {
@@ -161,7 +161,7 @@ jobs:
       - name: Upload APK artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: AiVision-0.0.6-capacitor-apks
+          name: AiVision-0.0.7-capacitor-apks
           path: |
             web/android/app/build/outputs/apk/debug/app-debug.apk
             web/android/app/build/outputs/apk/release/app-release.apk
@@ -171,8 +171,8 @@ jobs:
       - name: Publish signed APK release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.0.6
-          name: AiVision 0.0.6 (Capacitor)
+          tag_name: v0.0.7
+          name: AiVision 0.0.7 (Capacitor)
           target_commitish: main
           draft: false
           prerelease: false
